@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slain - 卡牌游戏</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-900 min-h-screen text-white">
+    <div id="game" class="max-w-4xl mx-auto p-4 flex flex-col h-screen">
+        <div class="bg-gray-800 rounded-lg p-4 mb-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-4">
+                    <div class="text-2xl font-bold text-red-400">敌人</div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-gray-400">生命值:</span>
+                        <div class="w-48 bg-gray-700 rounded-full h-4">
+                            <div id="enemy-health-bar" class="bg-red-500 h-4 rounded-full transition-all duration-300"></div>
+                        </div>
+                        <span id="enemy-health" class="text-red-400 font-bold">30/30</span>
+                    </div>
+                </div>
+                <div id="enemy-intent" class="bg-gray-700 px-4 py-2 rounded-lg">
+                    <span class="text-yellow-400">意图: 攻击 6</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex-1 bg-gray-800 rounded-lg p-4 mb-4 flex items-center justify-center">
+            <div class="text-center">
+                <div id="battle-message" class="text-2xl font-bold text-gray-300 mb-4">战斗开始！选择卡牌进行攻击</div>
+                <div id="enemy-block-display" class="text-blue-400 text-lg mb-2 hidden">敌人格挡: <span id="enemy-block-value">0</span></div>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 rounded-lg p-4">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-4">
+                    <div class="text-xl font-bold text-green-400">玩家</div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-gray-400">生命值:</span>
+                        <div class="w-48 bg-gray-700 rounded-full h-4">
+                            <div id="player-health-bar" class="bg-green-500 h-4 rounded-full transition-all duration-300"></div>
+                        </div>
+                        <span id="player-health" class="text-green-400 font-bold">50/50</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-gray-400">格挡:</span>
+                        <span id="player-block" class="text-blue-400 font-bold">0</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2">
+                        <span class="text-gray-400">能量:</span>
+                        <span id="player-energy" class="text-yellow-400 font-bold text-xl">3/3</span>
+                    </div>
+                    <button id="end-turn-btn" class="bg-purple-600 hover:bg-purple-700 px-6 py-2 rounded-lg font-bold transition-colors">
+                        结束回合
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2 text-sm text-gray-400">
+                    <span>牌堆: <span id="deck-count" class="text-white font-bold">9</span></span>
+                    <span>弃牌堆: <span id="discard-count" class="text-white font-bold">0</span></span>
+                </div>
+            </div>
+
+            <div id="hand" class="flex gap-3 justify-center min-h-32 flex-wrap">
+            </div>
+        </div>
+    </div>
+
+    <div id="game-over-modal" class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center hidden z-50">
+        <div class="bg-gray-800 rounded-lg p-8 text-center max-w-md">
+            <h2 id="game-over-title" class="text-4xl font-bold mb-4"></h2>
+            <p id="game-over-message" class="text-xl text-gray-300 mb-6"></p>
+            <button id="restart-btn" class="bg-purple-600 hover:bg-purple-700 px-8 py-3 rounded-lg font-bold text-lg transition-colors">
+                再来一局
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const GameState = {
+            player: {
+                maxHealth: 50,
+                health: 50,
+                maxEnergy: 3,
+                energy: 3,
+                block: 0
+            },
+            enemy: {
+                maxHealth: 30,
+                health: 30,
+                damage: 6,
+                block: 0
+            },
+            deck: [],
+            hand: [],
+            discard: [],
+            gameOver: false,
+            turn: 1
+        };
+
+        const CardTypes = {
+            STRIKE: {
+                name: '打击',
+                type: 'attack',
+                cost: 1,
+                damage: 6,
+                description: '造成6点伤害',
+                color: 'bg-red-600 hover:bg-red-700 border-red-400'
+            },
+            DEFEND: {
+                name: '防御',
+                type: 'defense',
+                cost: 1,
+                block: 5,
+                description: '获得5点格挡',
+                color: 'bg-blue-600 hover:bg-blue-700 border-blue-400'
+            }
+        };
+
+        function initDeck() {
+            GameState.deck = [];
+            for (let i = 0; i < 5; i++) {
+                GameState.deck.push({ ...CardTypes.STRIKE, id: `strike_${i}` });
+            }
+            for (let i = 0; i < 4; i++) {
+                GameState.deck.push({ ...CardTypes.DEFEND, id: `defend_${i}` });
+            }
+            shuffleDeck();
+        }
+
+        function shuffleDeck() {
+            for (let i = GameState.deck.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [GameState.deck[i], GameState.deck[j]] = [GameState.deck[j], GameState.deck[i]];
+            }
+        }
+
+        function drawCards(count) {
+            for (let i = 0; i < count; i++) {
+                if (GameState.deck.length === 0) {
+                    if (GameState.discard.length === 0) {
+                        break;
+                    }
+                    GameState.deck = [...GameState.discard];
+                    GameState.discard = [];
+                    shuffleDeck();
+                }
+                if (GameState.deck.length > 0) {
+                    GameState.hand.push(GameState.deck.pop());
+                }
+            }
+        }
+
+        function playCard(cardIndex) {
+            if (GameState.gameOver) return;
+            
+            const card = GameState.hand[cardIndex];
+            if (GameState.player.energy < card.cost) {
+                showMessage('能量不足！');
+                return;
+            }
+
+            GameState.player.energy -= card.cost;
+
+            if (card.type === 'attack') {
+                let damage = card.damage;
+                if (GameState.enemy.block > 0) {
+                    if (GameState.enemy.block >= damage) {
+                        GameState.enemy.block -= damage;
+                        showMessage(`对敌人造成${damage}点伤害(被格挡)`);
+                        damage = 0;
+                    } else {
+                        damage -= GameState.enemy.block;
+                        GameState.enemy.block = 0;
+                        showMessage(`对敌人造成${card.damage}点伤害(${card.damage - damage}点被格挡)`);
+                    }
+                } else {
+                    showMessage(`对敌人造成${damage}点伤害！`);
+                }
+                GameState.enemy.health = Math.max(0, GameState.enemy.health - damage);
+            } else if (card.type === 'defense') {
+                GameState.player.block += card.block;
+                showMessage(`获得${card.block}点格挡！`);
+            }
+
+            GameState.discard.push(GameState.hand.splice(cardIndex, 1)[0]);
+
+            updateUI();
+            checkGameOver();
+        }
+
+        function endTurn() {
+            if (GameState.gameOver) return;
+
+            showMessage(`敌人攻击！造成${GameState.enemy.damage}点伤害`);
+            
+            let damage = GameState.enemy.damage;
+            if (GameState.player.block > 0) {
+                if (GameState.player.block >= damage) {
+                    GameState.player.block -= damage;
+                    damage = 0;
+                } else {
+                    damage -= GameState.player.block;
+                    GameState.player.block = 0;
+                }
+            }
+            GameState.player.health = Math.max(0, GameState.player.health - damage);
+
+            updateUI();
+            checkGameOver();
+
+            if (!GameState.gameOver) {
+                GameState.player.block = 0;
+                GameState.enemy.block = 0;
+                GameState.player.energy = GameState.player.maxEnergy;
+                
+                GameState.discard.push(...GameState.hand);
+                GameState.hand = [];
+                
+                GameState.turn++;
+                
+                drawCards(5);
+                
+                showMessage(`第${GameState.turn}回合开始！抽取5张牌`);
+                updateUI();
+            }
+        }
+
+        function showMessage(message) {
+            const messageEl = document.getElementById('battle-message');
+            messageEl.textContent = message;
+            messageEl.classList.add('animate-pulse');
+            setTimeout(() => messageEl.classList.remove('animate-pulse'), 1000);
+        }
+
+        function checkGameOver() {
+            if (GameState.player.health <= 0) {
+                GameState.gameOver = true;
+                showGameOver(false);
+            } else if (GameState.enemy.health <= 0) {
+                GameState.gameOver = true;
+                showGameOver(true);
+            }
+        }
+
+        function showGameOver(isVictory) {
+            const modal = document.getElementById('game-over-modal');
+            const title = document.getElementById('game-over-title');
+            const message = document.getElementById('game-over-message');
+
+            modal.classList.remove('hidden');
+            
+            if (isVictory) {
+                title.textContent = '胜利！';
+                title.className = 'text-4xl font-bold mb-4 text-green-400';
+                message.textContent = `你在第${GameState.turn}回合击败了敌人！`;
+            } else {
+                title.textContent = '失败...';
+                title.className = 'text-4xl font-bold mb-4 text-red-400';
+                message.textContent = '你被敌人击败了，再试一次吧！';
+            }
+        }
+
+        function restartGame() {
+            GameState.player.health = GameState.player.maxHealth;
+            GameState.player.energy = GameState.player.maxEnergy;
+            GameState.player.block = 0;
+            GameState.enemy.health = GameState.enemy.maxHealth;
+            GameState.enemy.block = 0;
+            GameState.deck = [];
+            GameState.hand = [];
+            GameState.discard = [];
+            GameState.gameOver = false;
+            GameState.turn = 1;
+
+            document.getElementById('game-over-modal').classList.add('hidden');
+
+            initDeck();
+            drawCards(5);
+            showMessage('战斗开始！选择卡牌进行攻击');
+            updateUI();
+        }
+
+        function updateUI() {
+            const playerHealthPercent = (GameState.player.health / GameState.player.maxHealth) * 100;
+            const enemyHealthPercent = (GameState.enemy.health / GameState.enemy.maxHealth) * 100;
+
+            document.getElementById('player-health-bar').style.width = `${playerHealthPercent}%`;
+            document.getElementById('enemy-health-bar').style.width = `${enemyHealthPercent}%`;
+            document.getElementById('player-health').textContent = `${GameState.player.health}/${GameState.player.maxHealth}`;
+            document.getElementById('enemy-health').textContent = `${GameState.enemy.health}/${GameState.enemy.maxHealth}`;
+            document.getElementById('player-energy').textContent = `${GameState.player.energy}/${GameState.player.maxEnergy}`;
+            document.getElementById('player-block').textContent = GameState.player.block;
+            document.getElementById('deck-count').textContent = GameState.deck.length;
+            document.getElementById('discard-count').textContent = GameState.discard.length;
+
+            const enemyBlockDisplay = document.getElementById('enemy-block-display');
+            if (GameState.enemy.block > 0) {
+                enemyBlockDisplay.classList.remove('hidden');
+                document.getElementById('enemy-block-value').textContent = GameState.enemy.block;
+            } else {
+                enemyBlockDisplay.classList.add('hidden');
+            }
+
+            renderHand();
+        }
+
+        function renderHand() {
+            const handEl = document.getElementById('hand');
+            handEl.innerHTML = '';
+
+            GameState.hand.forEach((card, index) => {
+                const cardEl = document.createElement('div');
+                const canPlay = GameState.player.energy >= card.cost && !GameState.gameOver;
+                
+                cardEl.className = `
+                    w-28 h-40 rounded-lg border-2 ${card.color} 
+                    flex flex-col cursor-pointer transition-all duration-200
+                    ${canPlay ? 'hover:scale-105 hover:shadow-lg' : 'opacity-50 cursor-not-allowed'}
+                    relative overflow-hidden
+                `;
+
+                cardEl.innerHTML = `
+                    <div class="bg-black bg-opacity-30 px-2 py-1 flex justify-between items-center">
+                        <span class="font-bold text-sm">${card.name}</span>
+                        <span class="bg-yellow-500 text-black rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold">${card.cost}</span>
+                    </div>
+                    <div class="flex-1 flex items-center justify-center p-2">
+                        <div class="text-center">
+                            ${card.type === 'attack' ? 
+                                '<svg class="w-12 h-12 mx-auto mb-2 text-red-300" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M12.395 2.553a1 1 0 00-1.45-.385c-.345.23-.614.558-.822.88-.214.33-.403.713-.57 1.116-.334.804-.614 1.768-.84 2.734a31.365 31.365 0 00-.613 3.58 2.64 2.64 0 01-.945-1.067c-.328-.68-.398-1.534-.398-2.654A1 1 0 005.05 6.05 6.981 6.981 0 003 11a7 7 0 1011.95-4.95c-.592-.591-.98-.985-1.348-1.467-.363-.476-.724-1.063-1.207-2.03zM12.12 15.12A3 3 0 017 13s.879.5 2.5.5c0-1 .5-4 1.25-4.5.5 1 .786 1.293 1.371 1.879A2.99 2.99 0 0113 13a2.99 2.99 0 01-.879 2.121z" clip-rule="evenodd" /></svg>' :
+                                '<svg class="w-12 h-12 mx-auto mb-2 text-blue-300" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 1.944A11.954 11.954 0 012.166 5C2.056 5.649 2 6.319 2 7c0 5.225 3.34 9.67 8 11.317C14.66 16.67 18 12.225 18 7c0-.682-.057-1.35-.166-2A11.954 11.954 0 0110 1.944z" clip-rule="evenodd" /></svg>'
+                            }
+                            <p class="text-xs">${card.description}</p>
+                        </div>
+                    </div>
+                `;
+
+                if (canPlay) {
+                    cardEl.addEventListener('click', () => playCard(index));
+                }
+
+                handEl.appendChild(cardEl);
+            });
+        }
+
+        function initGame() {
+            initDeck();
+            drawCards(5);
+            updateUI();
+
+            document.getElementById('end-turn-btn').addEventListener('click', endTurn);
+            document.getElementById('restart-btn').addEventListener('click', restartGame);
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
